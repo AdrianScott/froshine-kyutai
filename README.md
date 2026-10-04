@@ -8,9 +8,299 @@ Copyright 2025 Adrian Scott
 
 Run the client; it will auto-start `moshi-server` locally (with batch tuning) if it is not already running. The auto-start uses the host/port from `FROSHINE_KYUTAI_WS_URL`.
 
+Startup batch tuning prints the selected Kyutai `lm_model_file` path or Hugging
+Face URI for easy reference in both the main client and `brovis run`.
+
 ```bash
 python3 voice_monitor_command_word.py
 ```
+
+The main program is the only root-level file beginning with `voice_`, so
+`python3 voice_<Tab>` completes its filename. The recording helper is
+`dictate_to_ide.sh`, and the client writes logs to `brovis_commands.log`.
+
+## Whisper Turbo voice notes (`-x`)
+
+Press **Space** to start recording a thought. Pause with **Space**, or finish
+with **Enter**, to transcribe new audio locally with **faster-whisper large-v3-turbo**.
+Click your destination text field: after transcription, Brovis waits **2 seconds**
+then inserts the new text into the currently focused window. Natural silences do
+not end a note, and
+there is no 12-second utterance limit. This is live microphone recording with
+transcription at explicit pauses and when you finish the note.
+
+One-time setup in the project's activated virtual environment:
+
+```bash
+pip install -r requirements-whisper.txt
+python -m brovis -x --download-model
+```
+
+`--download-model` explicitly permits downloading model weights from Hugging Face.
+Brovis disables ONNX Runtime and Hugging Face telemetry before loading Whisper
+dependencies.
+After setup, normal runs use cached/local model files without downloading:
+
+```bash
+python -m brovis -x
+```
+
+The existing entry point also accepts the shortcut:
+
+```bash
+python3 voice_monitor_command_word.py -x
+```
+
+Use `python -m brovis` for the shorter entry point. General help is
+`python -m brovis -h`; all Whisper options are shown by `python -m brovis -x -h`.
+The legacy script's `-h` also points to these commands.
+
+Common switches (also accepted by the existing entry point with `-x`):
+
+| Switch | Behavior |
+| --- | --- |
+| `-x`, `--whisper` | Use Whisper Turbo voice notes. |
+| `-d SECONDS`, `--paste-delay SECONDS` | Wait after transcription before insertion; default `2`. |
+| `--note-output type` | Insert into the focused field and save audio/text (default). |
+| `--note-output save` | Print/save without inserting text. |
+| `--download-model` | Allow a model download for first-time setup. |
+| `-h`, `--help` | Show help; use `-x -h` for all Whisper options. |
+
+Short examples:
+
+```bash
+python -m brovis -x -d 1.5
+python3 voice_monitor_command_word.py -x -d 1.5
+python -m brovis -x -h
+```
+
+- The microphone starts **off**. Press **Space** (or Enter) to start a note,
+  then speak after the **Recording** message. Press **Space** to pause/resume
+  within the same note. While paused, microphone capture stops and no audio is
+  added to the recording. Pausing transcribes and inserts only the new audio
+  since the previous pause. Return to the Brovis terminal to resume after output
+  completes. These are single-key controls in the focused terminal.
+- Press **Enter** to finish and transcribe any remaining audio, including while
+  paused. Finishing immediately after a pause does not insert the same text again. After the
+  transcript, the microphone stays off until you start another note. Press `q`
+  to quit; during a note this saves/transcribes it before quitting.
+  Ctrl+C during recording finishes/transcribes that note and exits;
+  Ctrl+C during transcription exits while retaining the WAV for retry.
+- Audio is always saved as a mono PCM **WAV**, including natural silences while
+  recording but excluding manually paused intervals, with a matching
+  UTF-8 `.txt` transcript. Filenames include date/time and `whisper` so notes do
+  not overwrite Kyutai recordings. This first version retains WAV even when
+  Kyutai uses Opus. Failed transcription keeps the audio.
+- The directory is `--output-dir`, otherwise `FROSHINE_OUTPUT_DIR` (the legacy
+  Kyutai setting), otherwise `BROVIS_OUTPUT_DIR`, otherwise `outputs/`. `.env`
+  settings are loaded by both entry points. Keep custom recording directories
+  outside version control.
+- Text is printed and saved literally, including phrases such as “flow enter.”
+  It is also inserted literally using the existing clipboard/xdotool automation;
+  spoken command phrases are not interpreted. Click the destination field to
+  focus it—hovering the mouse over a window is not enough. Brovis does not switch
+  windows automatically. This uses the existing Linux/X11 text insertion backend.
+  Audio and text are saved before insertion; output failure or cancellation
+  retains the transcript without automatically retrying the paste.
+  An interactive terminal is required; use `transcribe` for existing files.
+- `-d SECONDS` / `--paste-delay SECONDS` changes the delay **after transcription completes**
+  (default `2`; `0` inserts immediately). For example:
+  `python -m brovis -x -d 1.5`. `--note-output save` disables insertion
+  and keeps the print/save workflow. Keys typed during insertion are discarded;
+  Ctrl+C in the Brovis terminal cancels pending insertion and exits.
+- English is the default; use `--whisper-language auto` for language detection
+  or a language code such as `fr`. `--device` selects the microphone.
+- `--asr-device auto` selects CUDA when available, otherwise CPU.
+  `--whisper-compute-type auto` uses float16 on CUDA and int8 on CPU. GPU usage
+  requires compatible CUDA 12/cuDNN 9 libraries for current Faster Whisper;
+  `--asr-device cpu` is available if GPU setup fails. See the
+  [Faster Whisper installation documentation](https://github.com/SYSTRAN/faster-whisper#requirements).
+- `--whisper-model` accepts a Faster Whisper model name or local CTranslate2
+  model directory. The default is `large-v3-turbo`. `--sample-rate` and
+  `--frame-ms` control capture (16000 Hz / 20 ms by default); utterance silence
+  and length flags do not stop voice notes.
+
+Check the optional runtime or retry a saved recording:
+
+```bash
+python -m brovis doctor -x
+python -m brovis doctor -x --load-model
+python -m brovis transcribe -x outputs/your-note.wav
+```
+
+`BROVIS_WHISPER_MODEL`, `BROVIS_WHISPER_LANGUAGE`, and
+`BROVIS_WHISPER_COMPUTE_TYPE` configure these defaults; see `.env.example`.
+`BROVIS_NOTE_PASTE_DELAY_SEC` and `BROVIS_NOTE_OUTPUT` configure delayed insertion.
+`BROVIS_ASR=whisper` also selects notes for `brovis run`. Kyutai remains the
+default without `-x` or an ASR override. Whisper notes require `--mode dictate`.
+`BROVIS_MODE` applies to the other backends; `-x` defaults to literal notes even
+when an assistant or command mode is configured in `.env`.
+
+## Brovis v2 Preview (Kyutai-first)
+
+The new `brovis` package is being built beside the existing Kyutai runtime. The legacy `voice_monitor_command_word.py` remains the known-good streaming fallback while v2 ports Kyutai streaming into a cleaner package structure and keeps Parakeet available for optional file/utterance experiments.
+
+List audio devices:
+
+```bash
+python -m brovis devices
+```
+
+Check the configured ASR backend without opening the microphone:
+
+```bash
+python -m brovis doctor
+```
+
+To check the Parakeet/NeMo install, select Parakeet explicitly:
+
+```bash
+python -m brovis doctor --asr parakeet
+```
+
+To force a CUDA model-load check:
+
+```bash
+python -m brovis doctor --asr parakeet --load-model --asr-device cuda
+```
+
+Install dependencies, then run the offline proof:
+
+```bash
+pip install -r requirements.txt
+python -m brovis transcribe --asr parakeet input.wav
+```
+
+The v2 CLI already accepts the planned mode/model flags:
+
+```bash
+python -m brovis run
+python -m brovis run --mode hybrid --assistant-word ask --tts off
+```
+
+`brovis run` now defaults to Kyutai streaming, matching the known-good continuous transcription path while moving the runtime into the v2 package structure. Parakeet remains available for file transcription and explicit utterance-mode experiments.
+
+The Parakeet loader normalizes known NeMo/checkpoint config mismatches for `nvidia/parakeet-unified-en-0.6b`. If model loading still fails, run `python -m brovis doctor --asr parakeet --load-model` and include the printed error in the report.
+
+Live microphone run:
+
+```bash
+python -m brovis run
+```
+
+`kyutai` and `dictate` are the live defaults. The Kyutai backend uses the existing `moshi-server` websocket protocol, auto-starts the server for local URLs by default, and streams 24 kHz / 80 ms audio frames like the legacy script.
+
+Kyutai v2 run:
+
+```bash
+python -m brovis run
+python -m brovis run --asr kyutai --mode dictate
+```
+
+Important Kyutai options:
+
+```bash
+python -m brovis run \
+  --kyutai-ws-url ws://127.0.0.1:8908/api/asr-streaming \
+  --kyutai-api-key public_token \
+  --kyutai-config configs/config1-stt-en-hf.toml
+```
+
+Parakeet utterance mode:
+
+```bash
+python -m brovis run --asr parakeet --parakeet-mode utterance
+```
+
+Assistant mode with a local llama.cpp-compatible server:
+
+```bash
+python -m brovis doctor --check-llm
+python -m brovis run --mode assistant
+```
+
+In hybrid mode, say `ask` followed by a prompt. Brovis sends the complete
+prompt after Kyutai detects a semantic pause; other speech remains immediate
+dictation. Say `flow reset conversation` to clear LLM history while preserving
+the system prompt. Assistant prompt submission requires a sustained 1.2-second
+semantic pause by default; tune it with `--kyutai-assistant-silence-sec`.
+
+Kokoro speech and CUDA are the defaults after installing `kokoro>=0.9.4`,
+`soundfile`, and the system `espeak-ng` package:
+
+```bash
+python -m brovis run --mode assistant
+```
+
+Kokoro loads only after the first assistant response. Use
+`--tts-output file` to write 24 kHz WAV files under `--output-dir` without
+opening an output device, or `both` to save and play. If CUDA loading or first
+synthesis fails, Brovis clears the CUDA cache and retries Kokoro once on CPU.
+Before loading, Brovis also requires 512 MiB free VRAM by default; configure
+this with `--tts-min-free-vram-mb` or `BROVIS_TTS_MIN_FREE_VRAM_MB`. Use
+`--tts-device cpu` to skip the CUDA attempt entirely.
+
+`BROVIS_LLM_MODEL` defaults to `auto`. Brovis uses the model advertised by the
+server when exactly one is available; `--llm-model` is needed only when the
+server exposes multiple models.
+
+Experimental Parakeet streaming dictation:
+
+```bash
+python -m brovis run --asr parakeet --parakeet-mode streaming
+```
+
+Lower-latency streaming chunks:
+
+```bash
+python -m brovis run --asr parakeet --parakeet-mode streaming --asr-chunk-sec 0.24 --asr-left-context-sec 5.6
+```
+
+The Parakeet streaming prototype currently routes dictation only. If you use `--mode command`, `--mode assistant`, or `--mode hybrid`, Brovis falls back to utterance routing so partial hypotheses do not double-fire commands. On CUDA, explicit Parakeet streaming also checks free VRAM after model load; `BROVIS_MIN_FREE_VRAM_STREAMING_MB` defaults to `6000` and can be set to `0` to bypass the guard.
+
+For continuous low-latency transcription today, use the legacy Kyutai runtime:
+
+```bash
+python3 voice_monitor_command_word.py
+```
+
+Useful live-audio tuning flags:
+
+- `--device` selects the microphone/webcam by index or name.
+- `--sample-rate` defaults to `16000` for Parakeet utterance mode; Kyutai streaming uses 24000 Hz.
+- `--frame-ms` defaults to `20` for Parakeet paths; Kyutai streaming uses 80 ms frames.
+- `--speech-threshold` raises or lowers the RMS trigger level.
+- `--silence-sec` controls how much silence ends an utterance; default `0.45`.
+- `--min-utterance-sec` and `--max-utterance-sec` bound utterance length.
+- `BROVIS_VERBOSE_DEPS=1` shows suppressed NeMo dependency logs.
+- `BROVIS_AUDIO_DEBUG=1` shows suppressed ALSA/JACK/PortAudio probe logs.
+
+Key v2 environment variables use the `BROVIS_*` prefix:
+
+- `BROVIS_ASR`
+- `BROVIS_KYUTAI_WS_URL`, `BROVIS_KYUTAI_API_KEY`, `BROVIS_KYUTAI_AUTO_SERVER`, `BROVIS_KYUTAI_CONFIG`
+- `BROVIS_KYUTAI_VAD_HEAD`, `BROVIS_KYUTAI_VAD_THRESHOLD`
+- `BROVIS_PARAKEET_MODEL`, `BROVIS_PARAKEET_MODE`, `BROVIS_ASR_DEVICE`
+- `BROVIS_MIN_FREE_VRAM_STREAMING_MB`
+- `BROVIS_MODE`, `BROVIS_COMMAND_WORD`, `BROVIS_ASSISTANT_WORD`, `BROVIS_REQUIRE_WAKE_WORD`
+- `BROVIS_LLM_BACKEND`, `BROVIS_LLM_BASE_URL`, `BROVIS_LLM_MODEL`, `BROVIS_ASSISTANT_OUTPUT`
+- `BROVIS_TTS`, `BROVIS_TTS_VOICE`, `BROVIS_TTS_DEVICE`, `BROVIS_OUTPUT_DIR`
+- `BROVIS_SAMPLE_RATE`, `BROVIS_SPEECH_THRESHOLD`, `BROVIS_SILENCE_SEC`
+
+## Tests
+
+Run the automated suite in the activated virtual environment:
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+Tests use fake ASR/TTS models and audio devices. Assistant integration tests
+start a temporary HTTP server on localhost, so the test environment must allow
+local socket binding. The suite covers command routing, Kyutai transport and
+startup failures, paused audio persistence, assistant requests, TTS fallback,
+and Whisper note recording/insertion. Real microphone capture, GPU inference,
+speaker playback, and focused-window insertion still need manual smoke tests.
 
 ## Features 
 
@@ -115,7 +405,8 @@ Begin speaking: The system will detect speech and automatically type the transcr
 
 - Say "Flow enter" to press Enter (use `--word` or `FROSHINE_COMMAND_WORD` to change it).
 - Say "Flow save file" to simulate Ctrl+S.
-- Say "Flow pause" to stop typing text (commands still work).
+- Say "Flow pause" to stop typing text and stop adding frames to saved microphone
+  audio. Capture and local transcription continue so commands still work.
 - Say "Flow unpause" or "Flow continue" to resume typing text.
 - Stop the script: Say "Flow quit" or "Flow stop", or press Ctrl+C in the terminal to exit.
 - Command mode:
@@ -157,6 +448,8 @@ Environment / CLI parameters:
 - `FROSHINE_AUDIO_ROTATE_HOURS` or `--audio-rotate-hours`: rotate audio WAV files every N hours (0 disables; default: 1).
 - `FROSHINE_AUDIO_FORMAT` or `--audio-format`: saved audio format (`opus` default, or `wav`).
 - `FROSHINE_AUDIO_BITRATE_KBPS` or `--audio-bitrate-kbps`: target bitrate when using Opus (default: 16).
+- While transcription is paused, saved microphone audio does not grow. Live capture
+  and Kyutai streaming remain active so the spoken unpause command can be recognized.
 - `FROSHINE_TEXT_INPUT_MODE` (default: `clipboard`): dictated text injection mode. `clipboard` pastes text via the system clipboard and falls back to typed keystrokes if clipboard tooling is unavailable; `type` keeps the old `xdotool type` behavior.
 - `FROSHINE_INPUT_TARGET` (default: `auto`): target profile for dictated text insertion. Supported values are `linux-terminal`, `linux-gui`, `mac`, `windows`, or `auto`. On Linux, `auto` now inspects the focused window class and uses terminal paste shortcuts for common terminal apps, otherwise it uses GUI-editor paste behavior.
 - `FROSHINE_PASTE_SHORTCUT`: key chord used after copying dictated text to the clipboard. The default comes from `FROSHINE_INPUT_TARGET`: `ctrl+shift+v` for `linux-terminal`, `ctrl+v` for `linux-gui` and `windows`, and `cmd+v` for `mac`. Override this directly for app-specific behavior.
@@ -167,6 +460,22 @@ Environment / CLI parameters:
 
 **Common Issues:**
 
+- **`CUDA_ERROR_COMPAT_NOT_SUPPORTED_ON_DEVICE` / server exits before startup**:
+  Run `nvidia-smi` first. If it reports **Driver/library version mismatch**, the
+  running NVIDIA kernel driver and installed libraries differ, commonly after a
+  driver update. Save your work and reboot, then confirm `nvidia-smi` succeeds
+  before starting the client again. Compare the loaded driver with the installed
+  module using `cat /proc/driver/nvidia/version` and `modinfo -F version nvidia`.
+  If they still differ after reboot, repair the NVIDIA driver installation for
+  the running kernel.
+  If `nvidia-smi` works but CUDA still reports this error, check whether
+  `LD_LIBRARY_PATH` selects a CUDA `compat` directory; forward compatibility
+  only supports certain hardware. See
+  [NVIDIA's compatibility guide](https://docs.nvidia.com/deploy/cuda-compatibility/forward-compatibility.html).
+  The main client exits with status 1 if its auto-started server dies before the
+  first websocket connection, and reports a detected driver/library mismatch.
+  A server that is still loading past the readiness timeout is retried, as are
+  dropped connections after a working session.
 - **ALSA/JACK warnings**: Normal and safe to ignore
 - **No audio input**:
   ```bash
@@ -215,7 +524,7 @@ xdotool windowactivate --sync $WINDOW_ID; xdotool type --window $WINDOW_ID --del
 
 ```
 
-Current mechanism is to start voice recorder, voice_to_ide.sh, then click in the field of Windsurf I want it to go into.
+Current mechanism is to start voice recorder, dictate_to_ide.sh, then click in the field of Windsurf I want it to go into.
 
 Next step: voice detection to automatically fire up the recorder.
 

@@ -15,6 +15,12 @@ from urllib.parse import urlparse
 from datetime import datetime
 from difflib import SequenceMatcher
 
+# Route the short voice-note option before loading Kyutai-only dependencies.
+if __name__ == "__main__" and any(arg in {"-x", "--whisper"} for arg in sys.argv[1:]):
+    from brovis.cli import main as brovis_main
+
+    sys.exit(brovis_main(["run", *sys.argv[1:]]))
+
 import msgpack
 import numpy as np
 import pyaudio
@@ -24,7 +30,7 @@ from dotenv import load_dotenv
 # Load environment variables from .env file
 load_dotenv()
 
-file_handler = logging.FileHandler("voice_commands.log")
+file_handler = logging.FileHandler("brovis_commands.log")
 file_handler.setLevel(logging.INFO)
 file_handler.setFormatter(logging.Formatter("%(asctime)s - %(message)s"))
 console_handler = logging.StreamHandler()
@@ -328,7 +334,21 @@ PHRASE_PREFIXES = {
 
 
 def parse_args():
-    parser = argparse.ArgumentParser(description="Froshine Voice Commander (Kyutai)")
+    parser = argparse.ArgumentParser(
+        description="Froshine Voice Commander (Kyutai)",
+        epilog=(
+            "Whisper notes: add -x, optionally -d SECONDS / --paste-delay SECONDS "
+            "(default: 2), --note-output save to disable insertion, or "
+            "--download-model for first-time setup. "
+            "Shorter launch command: python -m brovis -x -d 1.5. "
+            "General Brovis help: python -m brovis -h. "
+            "All Whisper options: python -m brovis -x -h (or this script with -x -h)."
+        ),
+    )
+    parser.add_argument(
+        "-x", "--whisper", action="store_true",
+        help="Use Whisper Turbo notes (Space: start/pause/resume; Enter: finish)",
+    )
     parser.add_argument(
         "--ws-url",
         default=DEFAULT_WS_URL,
@@ -534,9 +554,13 @@ def execute_command(command):
         get_automation_backend().press_key("ctrl+s")
     elif command == "pause":
         is_paused = True
+        if output_manager:
+            output_manager.pause_audio()
         print("Transcription paused.")
     elif command == "unpause":
         is_paused = False
+        if output_manager:
+            output_manager.resume_audio()
         print("Transcription resumed.")
     else:
         print(f"Unknown command: {command}")
@@ -1229,6 +1253,7 @@ class OutputManager:
         self.text_file = None
         self.lock = threading.Lock()
         self.audio_opened_at = None
+        self.audio_paused = False
 
     @staticmethod
     def _wav_duration_seconds(path: Path) -> float:
@@ -1438,6 +1463,8 @@ class OutputManager:
         if not self.audio_file:
             return
         with self.lock:
+            if self.audio_paused:
+                return
             self._rotate_audio_if_needed()
             if (
                 self.capture_format == pyaudio.paFloat32
@@ -1450,6 +1477,16 @@ class OutputManager:
                 self.audio_file.writeframes(pcm16.tobytes())
             else:
                 self.audio_file.writeframes(data)
+
+    def pause_audio(self):
+        """Stop persisting microphone frames without stopping live capture."""
+        with self.lock:
+            self.audio_paused = True
+
+    def resume_audio(self):
+        """Resume persisting microphone frames after a transcription pause."""
+        with self.lock:
+            self.audio_paused = False
 
     def write_transcript(self, text: str):
         if not self.text_file:
@@ -1467,6 +1504,32 @@ class OutputManager:
                 self.text_file = None
 
 
+class MoshiServerStartupError(RuntimeError):
+    """The local worker failed before accepting a streaming connection."""
+
+
+def moshi_startup_error(returncode: int) -> MoshiServerStartupError:
+    message = (
+        f"Auto-started moshi-server exited with code {returncode}. "
+        "Check the server error above before restarting the client."
+    )
+    try:
+        result = subprocess.run(
+            ["nvidia-smi"], capture_output=True, text=True, timeout=5, check=False
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    else:
+        output = (result.stdout + result.stderr).lower()
+        if "driver/library version mismatch" in output:
+            message += (
+                " NVIDIA reports a driver/library version mismatch: the loaded "
+                "kernel driver and installed libraries do not match. Reboot to "
+                "load the updated driver, then verify that nvidia-smi succeeds."
+            )
+    return MoshiServerStartupError(message)
+
+
 async def wait_for_moshi_server(
     ws_url: str, process: subprocess.Popen | None, started_at: float | None = None
 ) -> bool:
@@ -1476,10 +1539,7 @@ async def wait_for_moshi_server(
     deadline = time.monotonic() + AUTO_SERVER_READY_TIMEOUT
     while time.monotonic() < deadline:
         if process and process.poll() is not None:
-            logging.error(
-                "Auto-started moshi-server exited with code %s", process.returncode
-            )
-            return False
+            raise await asyncio.to_thread(moshi_startup_error, process.returncode)
         try:
             reader, writer = await asyncio.open_connection(addr, port)
             writer.close()
@@ -1646,8 +1706,18 @@ async def kyutai_stream_loop(args, queue, recorder):
     loop = asyncio.get_running_loop()
     auto_server_enabled = AUTO_SERVER and not args.no_auto_server
     attempted_auto_start = False
+    connected_once = False
 
     while running:
+        if (
+            attempted_auto_start
+            and not connected_once
+            and server_process is not None
+            and server_process.poll() is not None
+        ):
+            raise await asyncio.to_thread(
+                moshi_startup_error, server_process.returncode
+            )
         try:
             logging.info("Connecting to Kyutai server at %s", args.ws_url)
             connect_params = inspect.signature(websockets.connect).parameters
@@ -1666,6 +1736,7 @@ async def kyutai_stream_loop(args, queue, recorder):
                     )
                 websocket_ctx = websockets.connect(args.ws_url)
             async with websocket_ctx as websocket:
+                connected_once = True
                 if not recorder.running.is_set():
                     emit_console_status(
                         "Kyutai connected; ready to transcribe audio. Starting audio capture.",
@@ -1702,7 +1773,6 @@ async def kyutai_stream_loop(args, queue, recorder):
                 and is_local_ws_url(args.ws_url)
             ):
                 attempted_auto_start = True
-                global server_process
                 if server_process is None or server_process.poll() is not None:
                     try:
                         server_process = start_kyutai_server(args.ws_url)
@@ -1718,8 +1788,12 @@ async def kyutai_stream_loop(args, queue, recorder):
                                 "moshi-server did not become ready; will keep retrying."
                             )
                         continue
+                    except MoshiServerStartupError:
+                        raise
                     except Exception as start_exc:
-                        logging.error("Auto-start failed: %s", start_exc)
+                        raise MoshiServerStartupError(
+                            f"Could not auto-start moshi-server: {start_exc}"
+                        ) from start_exc
             logging.error("Kyutai streaming error: %s", exc)
             await asyncio.sleep(backoff)
             backoff = min(backoff * 2, 10)
@@ -1821,7 +1895,11 @@ def main():
         asyncio.run(run_async(args))
     except KeyboardInterrupt:
         logging.info("Interrupted by user")
+    except MoshiServerStartupError as exc:
+        logging.error("%s", exc)
+        return 1
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

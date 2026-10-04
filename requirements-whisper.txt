@@ -1,0 +1,2 @@
+# Optional voice-note backend; existing Kyutai/Parakeet installs do not need this.
+faster-whisper>=1.1.0,<2

@@ -4,6 +4,11 @@ __pycache__/
 *.wav
 *.log
 *.expanded.toml
+outputs/
+
+# Local session state and virtualenv activation shortcut
+/:memory:.ses
+/vv
 
 # Environment files
 .env*

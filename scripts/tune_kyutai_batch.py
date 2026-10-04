@@ -112,6 +112,13 @@ def main() -> None:
         config_path = auto_select_config(free_vram_mb)
     batch_size = determine_batch_size(free_vram_mb)
     update_config(config_path, batch_size)
+    model_match = re.search(
+        r"""^\s*lm_model_file\s*=\s*["']([^"']+)["']""",
+        config_path.read_text(),
+        flags=re.MULTILINE,
+    )
+    model_file = model_match.group(1) if model_match else "not specified in config"
+    print(f"Kyutai model file: {model_file}", flush=True)
     if free_vram_mb is None:
         print(f"Set batch_size={batch_size} (VRAM unknown, default applied).")
     else:
