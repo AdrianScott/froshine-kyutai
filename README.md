@@ -1,8 +1,30 @@
 # Brovis — Voice dictation, commands and a local AI assistant
 
-Brovis can type speech into the focused window, record voice notes, or send
-spoken questions to a local language model. Use **Kyutai** for continuous
-dictation and **Whisper** to control when each passage gets transcribed.
+Brovis lets you write, control your editor, and talk to an AI assistant by
+voice. Speech recognition and the assistant can both run locally.
+
+## Choose a mode
+
+- **Dictation** types into the focused window as you speak. Say “Flow enter”
+  to press Enter or “Flow save file” to save your work.
+- **Command mode** lets you skip “Flow” when giving a series of commands.
+  Say “tab”, “enter”, or “save file” directly. Brovis still types words it
+  doesn’t recognize as commands.
+- **Assistant mode** sends what you say to a language model when you pause.
+  Ask a question directly and Brovis reads the answer aloud by default.
+- **Hybrid mode** combines dictation and the assistant. While drafting a
+  message, say “ask how can I politely decline an invitation?” Pause for
+  the reply, then keep dictating.
+- **Whisper voice notes** are a good first choice when accuracy matters more
+  than seeing words appear immediately. Whisper transcribes each passage
+  when you pause or finish. Press **Space** to record or pause and **Enter**
+  to finish. Brovis saves the audio and text
+  and can paste each new passage. “Flow enter” stays literal text.
+
+The first four modes use **Kyutai** streaming by default. Voice notes use
+**Whisper** (`-x`), which can also transcribe an existing audio file.
+
+## Command reference
 
 | Task | Command after installation |
 | --- | --- |
@@ -10,6 +32,7 @@ dictation and **Whisper** to control when each passage gets transcribed.
 | Record a note and paste the transcript | `python -m brovis -x` |
 | Save a note without pasting | `python -m brovis -x --note-output save` |
 | Stream Kyutai dictation with Brovis v2 | `python -m brovis run` |
+| Give commands without saying “Flow” | `python -m brovis run --mode command` |
 | Ask the assistant questions | `python -m brovis run --mode assistant` |
 | Dictate and say “ask” to start a question | `python -m brovis run --mode hybrid` |
 | Transcribe your own audio file | `python -m brovis transcribe -x recording.wav` |
