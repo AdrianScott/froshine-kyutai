@@ -74,6 +74,27 @@ python3 voice_monitor_command_word.py -x -d 1.5
 python -m brovis -x -h
 ```
 
+Recording feedback stays in the terminal; no extra window opens. Blank lines and
+bordered status blocks separate microphone state and controls from earlier output.
+While recording, the display updates in place with **RECORDING — MICROPHONE ON**,
+recorded duration (excluding pauses), the selected microphone, and a live input
+level meter. A zero level shows **No signal**. Keep the terminal visible to see
+these indicators; controls still require terminal focus.
+
+Short rising tones play **before** initial capture and each resume. Pause and
+finish tones play **after** capture stops, so the cues are not deliberately added
+to the saved audio. There are no loading or ready sounds. Playback uses local
+`paplay` (Ubuntu: `pulseaudio-utils`) or `aplay` (`alsa-utils`) when installed,
+falling back to the terminal bell if neither exists; terminal bells may be muted.
+Speaker playback failures do not prevent recording. No sound files are downloaded.
+
+Paused, transcribing, insertion, and completion states explicitly identify the
+microphone as off or report the saved result. After pause transcription, the
+**PAUSED** controls reappear. Insertion failures explicitly report that text was
+not inserted and the transcript is saved. Routine console logging is suppressed
+during the note session and continues in `brovis_commands.log`. Redirected output
+gets a recording snapshot without cursor-control sequences or repeated meter lines.
+
 - The microphone starts **off**. Press **Space** (or Enter) to start a note,
   then speak after the **Recording** message. Press **Space** to pause/resume
   within the same note. While paused, microphone capture stops and no audio is

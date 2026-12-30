@@ -186,6 +186,7 @@ class VoiceNoteRecordingTests(unittest.TestCase):
         runtime = mock.Mock()
         runtime.PyAudio.return_value = self.audio
         patches = [
+            mock.patch("brovis.notes.play_cue"),
             mock.patch("brovis.notes.require_pyaudio", return_value=runtime),
             mock.patch("brovis.notes.get_input_device_info", return_value={"name": "test mic", "index": 3}),
             mock.patch("brovis.notes.suppress_stderr", side_effect=lambda: contextlib.nullcontext()),
@@ -227,6 +228,33 @@ class VoiceNoteRecordingTests(unittest.TestCase):
         self.stream.close.assert_called_once()
         self.audio.terminate.assert_called_once()
         return stopped
+
+    def test_start_and_finish_sounds_surround_capture(self):
+        def cue(kind):
+            if kind == "start":
+                self.audio.open.assert_not_called()
+            elif kind == "finish":
+                self.stream.close.assert_called_once()
+            else:
+                self.fail(f"Unexpected cue {kind}")
+
+        with mock.patch("brovis.notes.play_cue", side_effect=cue) as sound:
+            self.run_recording()
+        self.assertEqual(sound.call_args_list, [mock.call("start"), mock.call("finish")])
+
+    def test_pause_and_resume_sounds_play_while_capture_is_stopped(self):
+        def cue(kind):
+            if kind == "pause" or (kind == "start" and self.stream.stop_stream.called):
+                self.stream.stop_stream.assert_called_once()
+                self.stream.start_stream.assert_not_called()
+                count = self.stream.read.call_count
+                threading.Event().wait(0.02)
+                self.assertEqual(self.stream.read.call_count, count)
+
+        with mock.patch("brovis.notes.play_cue", side_effect=cue) as sound:
+            self.exercise_pause()
+        self.assertEqual(sound.call_args_list, [mock.call("start"), mock.call("pause"),
+                                               mock.call("start"), mock.call("finish")])
 
     def test_enter_saves_all_audio_including_long_pauses(self):
         self.assertFalse(self.run_recording())

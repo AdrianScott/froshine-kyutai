@@ -6,6 +6,7 @@ import logging
 import math
 import os
 import select
+import struct
 import subprocess
 import sys
 import tempfile
@@ -26,6 +27,7 @@ from brovis.audio import (
     get_input_device_info,
     require_pyaudio,
 )
+from brovis.note_feedback import RecordingDisplay, file_only_logging, play_cue, status
 from brovis.logging_utils import suppress_stderr
 from brovis.automation import UnsupportedAutomationBackend, get_automation_backend
 
@@ -52,7 +54,8 @@ def read_control(timeout: float | None = None) -> str | None:
 
 
 def wait_for_start() -> bool:
-    print("Idle — microphone off. Space/Enter: start a note; q: quit.", flush=True)
+    status("MIC OFF — Press Space to start recording",
+           "SPACE / ENTER  Start recording", "Q / Ctrl+C  Quit")
     try:
         while True:
             key = read_control()
@@ -87,7 +90,7 @@ class NoteTranscriber:
             end_frame = recording.getnframes()
             if end_frame <= self.processed_frames:
                 return
-            print("Transcribing new audio…", flush=True)
+            status("TRANSCRIBING — MICROPHONE OFF", "Processing new audio; please wait.")
             if self.processed_frames == 0:
                 event = self.backend.transcribe_file(str(self.audio_path))
             else:
@@ -118,23 +121,24 @@ class NoteTranscriber:
 
     def insert_text(self, text: str) -> None:
         delay = self.config.note_paste_delay_sec
-        print(
-            f"Inserting in {delay:g}s — click the destination text field now. "
-            "Ctrl+C cancels insertion.", flush=True,
-        )
+        status("INSERTING TEXT — MICROPHONE OFF",
+               f"Inserting in {delay:g}s — click the destination text field now.",
+               "Ctrl+C in this terminal cancels insertion.")
         try:
             time.sleep(delay)
             automation = get_automation_backend()
             if isinstance(automation, UnsupportedAutomationBackend):
-                print("Text insertion unavailable; transcript remains saved.", flush=True)
+                status("TEXT NOT INSERTED — TRANSCRIPT SAVED", "Text insertion is unavailable.")
                 return
             automation.insert_text(text + " ")
-            print("Text inserted. Return to this terminal to resume or start a note.", flush=True)
+            status("TEXT INSERTED — TRANSCRIPT SAVED",
+                   "Return to this terminal to resume or start a note.")
         except KeyboardInterrupt:
-            print("Insertion canceled; transcript remains saved.", flush=True)
+            status("INSERTION CANCELED — TRANSCRIPT SAVED")
             raise
         except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
             logging.error("Note insertion failed; transcript saved at %s: %s", self.text_path, exc)
+            status("TEXT NOT INSERTED — TRANSCRIPT SAVED", str(exc), str(self.text_path))
         finally:
             discard_pending_controls()
 
@@ -171,7 +175,11 @@ def record_note(
     state_changed = threading.Event()
     failures: list[Exception] = []
     exit_after = False
+    captured_frames = 0
+    peak = 0
+    display = RecordingDisplay(str(device["name"]))
     try:
+        play_cue("start")
         with suppress_stderr():
             stream = audio.open(
                 format=CAPTURE_FORMAT,
@@ -188,6 +196,7 @@ def record_note(
             wav_file.setframerate(sample_rate)
 
             def capture() -> None:
+                nonlocal captured_frames, peak
                 try:
                     while not stop.is_set():
                         if not recording_requested.is_set():
@@ -206,6 +215,11 @@ def record_note(
                         frame = stream.read(frames_per_buffer, exception_on_overflow=True)
                         wav_file.writeframes(frame)
                         raw_file.flush()
+                        captured_frames += len(frame) // SAMPLE_WIDTH_BYTES
+                        peak = max(
+                            (abs(sample[0]) for sample in struct.iter_unpack("<h", frame)),
+                            default=0,
+                        )
                 except Exception as exc:
                     failures.append(exc)
                 finally:
@@ -215,12 +229,11 @@ def record_note(
             worker.start()
             pause_callback_active = False
             try:
-                print(
-                    f"Recording from {device['name']}. Space: pause; "
-                    "Enter: finish note; q/Ctrl+C: finish and quit.", flush=True,
-                )
+                display.update(captured_frames, sample_rate, peak)
                 recording = True
                 while not finished.is_set():
+                    if recording:
+                        display.update(captured_frames, sample_rate, peak)
                     key = read_control(0.1)
                     if key in {"\n", "\r", "q", "Q", ""}:
                         exit_after = key in {"q", "Q", ""}
@@ -230,6 +243,7 @@ def record_note(
                         if recording:
                             recording_requested.clear()
                         else:
+                            play_cue("start")
                             recording_requested.set()
                         while not state_changed.wait(0.1):
                             if finished.is_set():
@@ -238,19 +252,19 @@ def record_note(
                             break
                         recording = not recording
                         if recording:
-                            print(
-                                "Recording. Space: pause; Enter: finish note; q: quit.",
-                                flush=True,
-                            )
+                            display = RecordingDisplay(str(device["name"]))
+                            display.update(captured_frames, sample_rate, peak)
                         else:
-                            print(
-                                "Paused — microphone off. Space: resume; "
-                                "Enter: finish note; q: quit.", flush=True,
-                            )
+                            play_cue("pause")
+                            status("Ⅱ PAUSED — MICROPHONE OFF",
+                                   "SPACE  Resume recording", "ENTER  Finish note", "Q  Save note and quit")
                             if on_pause is not None:
                                 pause_callback_active = True
                                 on_pause()
                                 pause_callback_active = False
+                                status("Ⅱ PAUSED — MICROPHONE OFF",
+                                       "Return to this terminal.", "SPACE  Resume recording",
+                                       "ENTER  Finish note    Q  Save note and quit")
             except KeyboardInterrupt:
                 if pause_callback_active:
                     raise
@@ -270,6 +284,8 @@ def record_note(
                     stream.close()
         finally:
             audio.terminate()
+    play_cue("finish")
+    status("RECORDING FINISHED — MICROPHONE OFF", "Saving note and processing any remaining audio…")
     return exit_after
 
 
@@ -285,7 +301,7 @@ def run_voice_notes(config, backend) -> int:
     backend.load()
     output_dir = Path(config.output_dir).expanduser()
     print(f"Voice notes: {backend.device}; saving audio and text in {output_dir.resolve()}")
-    with terminal_controls():
+    with terminal_controls(), file_only_logging():
         return voice_note_session(config, backend, output_dir)
 
 
@@ -304,7 +320,11 @@ def voice_note_session(config, backend, output_dir: Path) -> int:
             transcriber.flush()
             if not transcriber.transcript_created:
                 transcriber.text_path.touch(exist_ok=False)
+            status("NOTE COMPLETE — AUDIO AND TRANSCRIPT SAVED",
+                   f"Audio: {audio_path}", f"Transcript: {transcriber.text_path}")
         except BaseException:
+            status("NOTE INTERRUPTED — MICROPHONE OFF",
+                   "See the error below. Retained audio can be transcribed again.")
             if audio_path.exists():
                 print(f"Recording retained: {audio_path}", file=sys.stderr)
             raise
