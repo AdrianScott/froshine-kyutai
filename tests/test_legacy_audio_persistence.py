@@ -1,3 +1,4 @@
+import os
 import tempfile
 import unittest
 import wave
@@ -11,6 +12,26 @@ import voice_monitor_command_word as legacy
 
 
 class LegacyAudioPersistenceTests(unittest.TestCase):
+    def test_file_logging_and_transcript_are_independent(self):
+        cases = [
+            ([], True, False),
+            (["--no-file-logging", "--save-transcript"], False, True),
+            (["--file-logging", "--no-save-transcript"], True, False),
+        ]
+        for flags, log_enabled, save_text in cases:
+            with (
+                self.subTest(flags=flags),
+                mock.patch.dict(os.environ, {}, clear=True),
+                mock.patch("sys.argv", ["legacy", *flags]),
+                mock.patch.object(legacy, "SAVE_TRANSCRIPT_ENV", False),
+                mock.patch("logging.FileHandler") as handler,
+                mock.patch("logging.basicConfig"),
+            ):
+                args = legacy.parse_args()
+                legacy.configure_logging(args.file_logging)
+                self.assertEqual(handler.called, log_enabled)
+                self.assertEqual(args.save_transcript, save_text)
+
     def test_paused_frames_are_not_written(self):
         frame_size = 1920
         frame = np.full(frame_size, 0.25, dtype=np.float32).tobytes()

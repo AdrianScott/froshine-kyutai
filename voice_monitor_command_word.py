@@ -27,16 +27,23 @@ import pyaudio
 import websockets
 from dotenv import load_dotenv
 
+from brovis.logging_utils import add_file_logging_argument
+
 # Load environment variables from .env file
 load_dotenv()
 
-file_handler = logging.FileHandler("brovis_commands.log")
-file_handler.setLevel(logging.INFO)
-file_handler.setFormatter(logging.Formatter("%(asctime)s - %(message)s"))
-console_handler = logging.StreamHandler()
-console_handler.setLevel(logging.WARNING)
-console_handler.setFormatter(logging.Formatter("%(message)s"))
-logging.basicConfig(level=logging.INFO, handlers=[file_handler, console_handler])
+
+def configure_logging(file_logging: bool) -> None:
+    console_handler = logging.StreamHandler()
+    console_handler.setLevel(logging.WARNING)
+    console_handler.setFormatter(logging.Formatter("%(message)s"))
+    handlers = [console_handler]
+    if file_logging:
+        file_handler = logging.FileHandler("brovis_commands.log")
+        file_handler.setLevel(logging.INFO)
+        file_handler.setFormatter(logging.Formatter("%(asctime)s - %(message)s"))
+        handlers.insert(0, file_handler)
+    logging.basicConfig(level=logging.INFO, handlers=handlers)
 
 
 def emit_console_status(message: str, *, started_at: float | None = None) -> None:
@@ -429,6 +436,7 @@ def parse_args():
         default=DEFAULT_AUDIO_BITRATE_KBPS,
         help="Target bitrate (kbps) when --audio-format=opus (default from FROSHINE_AUDIO_BITRATE_KBPS)",
     )
+    add_file_logging_argument(parser)
     return parser.parse_args()
 
 
@@ -1871,6 +1879,7 @@ def main():
     global USE_WAKE_WORD
     global COMMAND_WORD, COMMAND_WORD_ALIASES
     args = parse_args()
+    configure_logging(args.file_logging)
     if args.word:
         COMMAND_WORD = args.word.lower()
         COMMAND_WORD_ALIASES = {COMMAND_WORD, *COMMAND_WORD_ALIASES}

@@ -144,7 +144,7 @@ Paused, transcribing, insertion, and completion states explicitly identify the
 microphone as off or report the saved result. After pause transcription, the
 **PAUSED** controls reappear. Insertion failures explicitly report that text was
 not inserted and the transcript is saved. Routine console logging is suppressed
-during the note session and continues in `brovis_commands.log`. Redirected output
+during the note session and continues in `brovis_commands.log` by default. Redirected output
 gets a recording snapshot without cursor-control sequences or repeated meter lines.
 
 ### Model and audio options
@@ -384,6 +384,38 @@ FROSHINE_AUDIO_DEVICE="2" python voice_monitor_command_word.py
 
 ## Privacy and saved files
 
+### File logging and transcript saving
+
+**File logging is on by default for legacy Kyutai and Whisper.** Legacy
+Kyutai logs dictated text and commands to `brovis_commands.log` in the
+working directory, even when transcript saving is off. Whisper logs session
+diagnostics, including note paths and transcription metadata.
+
+| Legacy Kyutai setting | Default | What it controls |
+| --- | --- | --- |
+| `--file-logging` / `--no-file-logging` | On | Client log, including commands and dictated text |
+| `--save-transcript` / `--no-save-transcript` | Off | Separate text file of dictation |
+| `--save-audio` / `--no-save-audio` (`-n`) | Off | Microphone recording |
+
+Set `BROVIS_FILE_LOGGING=0` in `.env` to disable the client log across sessions.
+Use `--file-logging` to enable it for one run or `--no-file-logging` to disable it.
+
+```bash
+# Keep a separate transcript without writing the client log
+python3 voice_monitor_command_word.py --no-file-logging --save-transcript
+
+# Keep the client log without saving a separate transcript
+python3 voice_monitor_command_word.py --file-logging --no-save-transcript
+
+# Whisper still saves the note WAV and transcript
+python -m brovis -x --no-file-logging
+```
+
+Disabling file logging leaves existing logs, terminal output, and server logs
+unchanged. Other Brovis v2 backends already log to the terminal by default.
+
+### Recordings and network access
+
 - With local models and local servers, speech processing can run offline after
   setup. Initial model downloads may require internet access. Remote Kyutai
   servers receive microphone audio, and remote language models receive prompts
@@ -393,9 +425,7 @@ FROSHINE_AUDIO_DEVICE="2" python voice_monitor_command_word.py
   Paused intervals are excluded. Failed transcription leaves the WAV for retry.
   The output directory follows `--output-dir`, `FROSHINE_OUTPUT_DIR`,
   `BROVIS_OUTPUT_DIR`, then `outputs/` in descending priority.
-- **Legacy Kyutai** defaults to separate audio and transcript files being off.
-  `-n` disables audio saving even if enabled in `.env`. The client still logs
-  recognized text and commands to `brovis_commands.log`. Saying “Flow pause”
+- In **legacy Kyutai**, saying “Flow pause”
   stops typing and audio saving while streaming continues to detect “Flow unpause”.
 - **Assistant** replies are spoken and logged by default (`speak-log`).
   Use `--assistant-output speak` for speech alone.

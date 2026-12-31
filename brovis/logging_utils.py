@@ -1,9 +1,21 @@
 from __future__ import annotations
 
+import argparse
 import contextlib
 import os
 import sys
 from collections.abc import Iterator
+
+
+def add_file_logging_argument(parser: argparse.ArgumentParser) -> None:
+    """Control the client log independently of recordings and transcripts."""
+    parser.add_argument(
+        "--file-logging",
+        action=argparse.BooleanOptionalAction,
+        default=os.getenv("BROVIS_FILE_LOGGING", "1").strip().lower() in {"1", "true", "yes", "on"},
+        help="Write brovis_commands.log for legacy Kyutai and Whisper "
+             "(default on, BROVIS_FILE_LOGGING). Does not affect saved transcripts or audio.",
+    )
 
 
 @contextlib.contextmanager

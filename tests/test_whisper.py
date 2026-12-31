@@ -126,6 +126,20 @@ class WhisperCliTests(unittest.TestCase):
         kyutai.assert_not_called()
         automation.assert_not_called()
 
+    def test_whisper_file_logging_respects_environment_and_cli(self):
+        with (
+            mock.patch.dict(os.environ, {"BROVIS_FILE_LOGGING": "0"}),
+            mock.patch("brovis.cli.load_dotenv"),
+            mock.patch("brovis.cli.logging.FileHandler") as handler,
+            mock.patch("brovis.cli.logging.basicConfig"),
+            mock.patch("brovis.cli.run_voice_notes", return_value=0) as notes,
+        ):
+            self.assertEqual(main(["-x"]), 0)
+            handler.assert_not_called()
+            self.assertEqual(main(["-x", "--file-logging"]), 0)
+            handler.assert_called_once_with("brovis_commands.log")
+            self.assertEqual(notes.call_count, 2)
+
     def test_notes_use_kyutai_directory_and_explicit_override(self):
         with mock.patch.dict(os.environ, {
             "FROSHINE_OUTPUT_DIR": "/tmp/kyutai-notes",

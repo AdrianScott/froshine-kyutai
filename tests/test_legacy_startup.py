@@ -40,7 +40,7 @@ class StartupDiagnosticTests(unittest.TestCase):
 
     def test_main_returns_failure_status_on_startup_error(self):
         args = SimpleNamespace(
-            word=None, no_wake_word=False,
+            word=None, no_wake_word=False, file_logging=False,
             ws_url="ws://127.0.0.1:8908/api/asr-streaming",
         )
         with (

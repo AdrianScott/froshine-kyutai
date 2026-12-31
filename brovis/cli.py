@@ -25,6 +25,7 @@ from brovis.automation import get_automation_backend
 from brovis.commands import CommandConfig, CommandParser, normalize_word
 from brovis.config import add_common_run_args, config_from_args
 from brovis.diagnostics import detect_vram_mb
+from brovis.logging_utils import add_file_logging_argument
 from brovis.notes import run_voice_notes
 from brovis.router import Router
 from brovis.tts.kokoro import KokoroTts, KokoroUnavailableError
@@ -69,6 +70,8 @@ def build_parser() -> argparse.ArgumentParser:
     add_common_run_args(run)
     run.add_argument("--list-devices", action="store_true", help="List input devices and exit")
     run.set_defaults(func=cmd_run)
+    for command in (doctor, transcribe, run):
+        add_file_logging_argument(command)
     return parser
 
 
@@ -533,7 +536,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     handlers = [logging.StreamHandler()]
-    if getattr(args, "asr", None) == "whisper":
+    if getattr(args, "asr", None) == "whisper" and args.file_logging:
         handlers.append(logging.FileHandler("brovis_commands.log"))
     logging.basicConfig(
         level=getattr(logging, args.log_level),
