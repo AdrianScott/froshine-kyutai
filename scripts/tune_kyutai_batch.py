@@ -11,6 +11,9 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+from brovis.private_files import display_path
+
 DEFAULT_EN_CONFIG = ROOT / "configs" / "config1-stt-en-hf.toml"
 DEFAULT_EN_FR_CONFIG = ROOT / "configs" / "config1-stt-en_fr-hf.toml"
 DEFAULT_CONFIG_PATH = DEFAULT_EN_CONFIG
@@ -118,14 +121,14 @@ def main() -> None:
         flags=re.MULTILINE,
     )
     model_file = model_match.group(1) if model_match else "not specified in config"
-    print(f"Kyutai model file: {model_file}", flush=True)
+    print(f"Kyutai model file: {display_path(model_file)}", flush=True)
     if free_vram_mb is None:
         print(f"Set batch_size={batch_size} (VRAM unknown, default applied).")
     else:
         total_hint = f" (total {total_vram_mb} MB)" if total_vram_mb else ""
         print(
             f"Detected free GPU VRAM: {free_vram_mb} MB{total_hint} -> configured "
-            f"batch_size={batch_size} in {config_path}."
+            f"batch_size={batch_size} in {display_path(config_path)}."
         )
 
 

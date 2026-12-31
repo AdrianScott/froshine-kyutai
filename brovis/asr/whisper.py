@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 
 from brovis.asr.base import AsrEvent
+from brovis.private_files import display_path
 
 
 class WhisperUnavailableError(RuntimeError):
@@ -69,19 +70,19 @@ class WhisperAsr:
             )
         except Exception as exc:
             raise WhisperUnavailableError(
-                f"Could not load Whisper {self.model_name!r}: {exc}\n"
+                f"Could not load Whisper {display_path(self.model_name)!r}: {exc}\n"
                 "For first-time setup, add --download-model (downloads model weights). "
                 "For GPU runtime errors, try --asr-device cpu or check CUDA/cuDNN."
             ) from exc
         logging.info(
             "Whisper loaded: model=%s device=%s compute_type=%s",
-            self.model_name, self.device, self.compute_type,
+            display_path(self.model_name), self.device, self.compute_type,
         )
 
     def transcribe_file(self, path: str) -> AsrEvent:
         audio_path = Path(path).expanduser()
         if not audio_path.is_file():
-            raise FileNotFoundError(audio_path)
+            raise FileNotFoundError(display_path(audio_path))
         self.load()
         started_at = time.monotonic()
         try:
@@ -101,7 +102,7 @@ class WhisperAsr:
             text=text,
             metadata={
                 "backend": self.name,
-                "model": self.model_name,
+                "model": display_path(self.model_name),
                 "device": self.device,
                 "language": info.language,
                 "elapsed_sec": time.monotonic() - started_at,

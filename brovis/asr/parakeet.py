@@ -7,6 +7,7 @@ from typing import Any
 
 from brovis.asr.base import AsrEvent
 from brovis.diagnostics import log_vram
+from brovis.private_files import display_path, private_directory
 from brovis.logging_utils import quiet_nemo, suppress_stderr
 
 
@@ -42,10 +43,10 @@ class ParakeetAsr:
 
     @staticmethod
     def configure_runtime_environment() -> None:
-        os.environ.setdefault("NUMBA_CACHE_DIR", "/tmp/brovis-numba-cache")
-        os.environ.setdefault("MPLCONFIGDIR", "/tmp/brovis-matplotlib-cache")
-        Path(os.environ["NUMBA_CACHE_DIR"]).mkdir(parents=True, exist_ok=True)
-        Path(os.environ["MPLCONFIGDIR"]).mkdir(parents=True, exist_ok=True)
+        cache = Path(os.getenv("XDG_CACHE_HOME") or Path.home() / ".cache") / "brovis"
+        for key, folder in (("NUMBA_CACHE_DIR", "numba"), ("MPLCONFIGDIR", "matplotlib")):
+            location = os.environ.setdefault(key, str(cache / folder))
+            private_directory(Path(location))
 
     def load(self) -> None:
         if self._model is not None:
@@ -105,7 +106,7 @@ class ParakeetAsr:
                 errors.append(f"{class_name}: {exc}")
         detail = "\n".join(errors) if errors else "No compatible NeMo ASR model classes found."
         raise ParakeetUnavailableError(
-            f"Failed to load {self.model_name!r} with supported NeMo ASR classes.\n{detail}"
+            f"Failed to load {display_path(self.model_name)!r} with supported NeMo ASR classes.\n{detail}"
         )
 
     def _load_with_model_class(self, model_class):
@@ -266,7 +267,7 @@ class ParakeetAsr:
     def transcribe_file(self, path: str) -> AsrEvent:
         audio_path = Path(path).expanduser()
         if not audio_path.exists():
-            raise FileNotFoundError(audio_path)
+            raise FileNotFoundError(display_path(audio_path))
         self.load()
         started_at = time.monotonic()
         with quiet_nemo(self._quiet_dependencies()), suppress_stderr(

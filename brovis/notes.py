@@ -29,6 +29,7 @@ from brovis.audio import (
 )
 from brovis.note_feedback import RecordingDisplay, file_only_logging, play_cue, status
 from brovis.logging_utils import suppress_stderr
+from brovis.private_files import display_path, private_directory, private_open
 from brovis.automation import UnsupportedAutomationBackend, get_automation_backend
 
 
@@ -99,23 +100,23 @@ class NoteTranscriber:
                 with tempfile.TemporaryDirectory(prefix="brovis-note-") as temp_dir:
                     segment_path = Path(temp_dir) / "segment.wav"
                     recording.setpos(self.processed_frames)
-                    with wave.open(str(segment_path), "wb") as segment:
+                    with private_open(segment_path, "xb") as raw, wave.open(raw, "wb") as segment:
                         segment.setparams(recording.getparams())
                         while frames := recording.readframes(16000):
                             segment.writeframes(frames)
                     event = self.backend.transcribe_file(str(segment_path))
         text = event.text.strip()
         mode = "a" if self.transcript_created else "x"
-        with self.text_path.open(mode, encoding="utf-8") as transcript:
+        with private_open(self.text_path, mode) as transcript:
             if text:
                 transcript.write(text + "\n")
         self.transcript_created = True
         # Commit before output: interruption or output failure must not resend
         # already transcribed words on Enter after a pause.
         self.processed_frames = end_frame
-        logging.info("Whisper note %s: %s", self.audio_path, event.metadata)
+        logging.info("Whisper note %s: %s", display_path(self.audio_path), event.metadata)
         print(text or "(No speech detected.)", flush=True)
-        print(f"Transcript saved: {self.text_path}", flush=True)
+        print(f"Transcript saved: {display_path(self.text_path)}", flush=True)
         if text and self.config.note_output == "type":
             self.insert_text(text)
 
@@ -137,8 +138,8 @@ class NoteTranscriber:
             status("INSERTION CANCELED — TRANSCRIPT SAVED")
             raise
         except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
-            logging.error("Note insertion failed; transcript saved at %s: %s", self.text_path, exc)
-            status("TEXT NOT INSERTED — TRANSCRIPT SAVED", str(exc), str(self.text_path))
+            logging.error("Note insertion failed; transcript saved at %s: %s", display_path(self.text_path), exc)
+            status("TEXT NOT INSERTED — TRANSCRIPT SAVED", str(exc), display_path(self.text_path))
         finally:
             discard_pending_controls()
 
@@ -189,8 +190,8 @@ def record_note(
                 input_device_index=int(device["index"]),
                 frames_per_buffer=frames_per_buffer,
             )
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with path.open("xb") as raw_file, wave.open(raw_file, "wb") as wav_file:
+        private_directory(path.parent)
+        with private_open(path, "xb") as raw_file, wave.open(raw_file, "wb") as wav_file:
             wav_file.setnchannels(CHANNELS)
             wav_file.setsampwidth(SAMPLE_WIDTH_BYTES)
             wav_file.setframerate(sample_rate)
@@ -297,10 +298,10 @@ def run_voice_notes(config, backend) -> int:
         raise ValueError("--sample-rate and --frame-ms must be positive")
     if not math.isfinite(config.note_paste_delay_sec) or config.note_paste_delay_sec < 0:
         raise ValueError("--paste-delay must be a finite, non-negative number of seconds")
-    print(f"Loading Whisper {backend.model_name}…", flush=True)
+    print(f"Loading Whisper {display_path(backend.model_name)}…", flush=True)
     backend.load()
     output_dir = Path(config.output_dir).expanduser()
-    print(f"Voice notes: {backend.device}; saving audio and text in {output_dir.resolve()}")
+    print(f"Voice notes: {backend.device}; saving audio and text in {display_path(output_dir)}")
     with terminal_controls(), file_only_logging():
         return voice_note_session(config, backend, output_dir)
 
@@ -316,17 +317,17 @@ def voice_note_session(config, backend, output_dir: Path) -> int:
                 sample_rate=config.sample_rate, frame_ms=config.frame_ms,
                 on_pause=transcriber.flush,
             )
-            print(f"Audio saved: {audio_path}", flush=True)
+            print(f"Audio saved: {display_path(audio_path)}", flush=True)
             transcriber.flush()
             if not transcriber.transcript_created:
-                transcriber.text_path.touch(exist_ok=False)
+                private_open(transcriber.text_path, "x").close()
             status("NOTE COMPLETE — AUDIO AND TRANSCRIPT SAVED",
-                   f"Audio: {audio_path}", f"Transcript: {transcriber.text_path}")
+                   f"Audio: {display_path(audio_path)}", f"Transcript: {display_path(transcriber.text_path)}")
         except BaseException:
             status("NOTE INTERRUPTED — MICROPHONE OFF",
                    "See the error below. Retained audio can be transcribed again.")
             if audio_path.exists():
-                print(f"Recording retained: {audio_path}", file=sys.stderr)
+                print(f"Recording retained: {display_path(audio_path)}", file=sys.stderr)
             raise
         if exit_after:
             return 0

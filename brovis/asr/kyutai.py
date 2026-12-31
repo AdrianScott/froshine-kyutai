@@ -6,7 +6,6 @@ import inspect
 import logging
 import math
 import os
-import re
 import shlex
 import subprocess
 import threading
@@ -22,6 +21,7 @@ from brovis.asr.base import AsrEvent
 from brovis.audio import get_input_device_info, require_pyaudio
 from brovis.diagnostics import detect_vram_mb
 from brovis.logging_utils import suppress_stderr
+from brovis.private_files import display_path, expand_config_log_dir
 
 SAMPLE_RATE = 24000
 FRAME_MS = 80
@@ -220,8 +220,8 @@ class KyutaiAsr:
             )
         config_path = expand_config_log_dir(config_path)
         cmd = self.build_server_command(config_path)
-        logging.info("Auto-starting moshi-server: %s", " ".join(cmd))
-        return subprocess.Popen(cmd)
+        logging.info("Auto-starting moshi-server with %s", display_path(config_path))
+        return subprocess.Popen(cmd, umask=0o077)
 
     async def wait_for_server(self, started_at: float | None = None) -> bool:
         addr, port = parse_moshi_server_target(self.ws_url)
@@ -416,18 +416,3 @@ def has_arg(arg_list: list[str], names: set[str]) -> bool:
         if index > 0 and arg_list[index - 1] in names:
             return True
     return False
-
-
-def expand_config_log_dir(config_path: Path) -> Path:
-    text = config_path.read_text()
-    match = re.search(r'^(log_dir\s*=\s*")([^"]*)(")', text, flags=re.MULTILINE)
-    if not match:
-        return config_path
-    original = match.group(2)
-    expanded = os.path.expandvars(os.path.expanduser(original))
-    if expanded == original:
-        return config_path
-    updated = text[: match.start(2)] + expanded + text[match.end(2) :]
-    expanded_path = config_path.with_name(f"{config_path.stem}.expanded{config_path.suffix}")
-    expanded_path.write_text(updated)
-    return expanded_path

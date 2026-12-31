@@ -27,6 +27,7 @@ from brovis.config import add_common_run_args, config_from_args
 from brovis.diagnostics import detect_vram_mb
 from brovis.logging_utils import add_file_logging_argument
 from brovis.notes import run_voice_notes
+from brovis.private_files import PrivateFileHandler, display_path
 from brovis.router import Router
 from brovis.tts.kokoro import KokoroTts, KokoroUnavailableError
 
@@ -101,7 +102,7 @@ def cmd_transcribe(args: argparse.Namespace) -> int:
     print(event.text)
     elapsed = event.metadata.get("elapsed_sec")
     if elapsed is not None:
-        logging.info("Transcribed %s in %.2fs", args.file, elapsed)
+        logging.info("Transcribed %s in %.2fs", display_path(args.file), elapsed)
     return 0
 
 
@@ -130,7 +131,7 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         backend = build_kyutai_backend(config)
         print(f"Kyutai websocket: {backend.ws_url}")
         print(f"Kyutai auto-server: {backend.auto_server}")
-        print(f"Kyutai config: {backend.config_path or 'auto'}")
+        print(f"Kyutai config: {display_path(backend.config_path or 'auto')}")
         print("Kyutai model load is managed by moshi-server, not this Python process.")
         return 0
     if config.asr == "whisper":
@@ -138,7 +139,7 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         try:
             runtime = backend.require_runtime()
             print(f"Faster Whisper: {getattr(runtime, '__version__', 'unknown')}")
-            print(f"Whisper model: {backend.model_name}")
+            print(f"Whisper model: {display_path(backend.model_name)}")
             if args.load_model:
                 backend.load()
                 print(f"Whisper model load: ok; device={backend.device} compute_type={backend.compute_type}")
@@ -537,7 +538,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     handlers = [logging.StreamHandler()]
     if getattr(args, "asr", None) == "whisper" and args.file_logging:
-        handlers.append(logging.FileHandler("brovis_commands.log"))
+        handlers.append(PrivateFileHandler("brovis_commands.log"))
     logging.basicConfig(
         level=getattr(logging, args.log_level),
         format="%(asctime)s %(levelname)s %(message)s",

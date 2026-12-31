@@ -1,4 +1,7 @@
+import os
+import tempfile
 import types
+from pathlib import Path
 import unittest
 from unittest import mock
 
@@ -192,12 +195,22 @@ class ParakeetLoaderTests(unittest.TestCase):
         self.assertIsInstance(backend._load_pretrained_model(namespace), FakeModel)
 
     def test_configure_runtime_environment_sets_writable_cache_dirs(self):
-        with mock.patch.dict("os.environ", {}, clear=True):
+        with tempfile.TemporaryDirectory() as root, mock.patch.dict(
+            os.environ, {"HOME": root}, clear=True
+        ):
             ParakeetAsr.configure_runtime_environment()
-            import os
+            for key, folder in (("NUMBA_CACHE_DIR", "numba"), ("MPLCONFIGDIR", "matplotlib")):
+                path = Path(os.environ[key])
+                self.assertEqual(path, Path(root) / ".cache" / "brovis" / folder)
+                self.assertEqual(path.stat().st_mode & 0o777, 0o700)
 
-            self.assertEqual(os.environ["NUMBA_CACHE_DIR"], "/tmp/brovis-numba-cache")
-            self.assertEqual(os.environ["MPLCONFIGDIR"], "/tmp/brovis-matplotlib-cache")
+    def test_cache_overrides_take_precedence(self):
+        with tempfile.TemporaryDirectory() as root, mock.patch.dict(
+            os.environ, {"XDG_CACHE_HOME": root, "MPLCONFIGDIR": root}, clear=True
+        ):
+            ParakeetAsr.configure_runtime_environment()
+            self.assertEqual(os.environ["NUMBA_CACHE_DIR"], str(Path(root) / "brovis/numba"))
+            self.assertEqual(os.environ["MPLCONFIGDIR"], root)
 
 
 if __name__ == "__main__":

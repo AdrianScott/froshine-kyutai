@@ -1,7 +1,9 @@
 import asyncio
+import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import msgpack
 import numpy as np
@@ -84,9 +86,12 @@ class KyutaiBackendTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp_dir:
             config = Path(temp_dir) / "config.toml"
             config.write_text('log_dir = "$HOME/brovis-logs"\n', encoding="utf-8")
-            expanded = expand_config_log_dir(config)
+            with mock.patch.dict(os.environ, {"HOME": temp_dir}):
+                expanded = expand_config_log_dir(config)
             self.assertNotEqual(expanded, config)
-            self.assertIn(str(Path.home()), expanded.read_text(encoding="utf-8"))
+            self.assertIn(temp_dir, expanded.read_text(encoding="utf-8"))
+            self.assertEqual(expanded.stat().st_mode & 0o777, 0o600)
+            self.assertEqual((Path(temp_dir) / "brovis-logs").stat().st_mode & 0o777, 0o700)
 
 
 class FakeWebSocket:

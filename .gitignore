@@ -13,3 +13,13 @@ outputs/
 # Environment files
 .env*
 !.env.example
+
+# Recordings and transcripts in custom output directories
+*.ogg
+*.opus
+????-??-??-whisper-*.txt
+????-??-??-text-*.txt
+
+# Local credential files
+*.pem
+*.key

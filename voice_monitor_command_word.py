@@ -28,6 +28,13 @@ import websockets
 from dotenv import load_dotenv
 
 from brovis.logging_utils import add_file_logging_argument
+from brovis.private_files import (
+    PrivateFileHandler,
+    display_path,
+    expand_config_log_dir,
+    private_directory,
+    private_open,
+)
 
 # Load environment variables from .env file
 load_dotenv()
@@ -39,7 +46,7 @@ def configure_logging(file_logging: bool) -> None:
     console_handler.setFormatter(logging.Formatter("%(message)s"))
     handlers = [console_handler]
     if file_logging:
-        file_handler = logging.FileHandler("brovis_commands.log")
+        file_handler = PrivateFileHandler("brovis_commands.log")
         file_handler.setLevel(logging.INFO)
         file_handler.setFormatter(logging.Formatter("%(asctime)s - %(message)s"))
         handlers.insert(0, file_handler)
@@ -1180,25 +1187,6 @@ def select_config_path() -> Path:
     return DEFAULT_EN_CONFIG
 
 
-def expand_config_log_dir(config_path: Path) -> Path:
-    text = config_path.read_text()
-    match = re.search(r'^(log_dir\s*=\s*")([^"]*)(")', text, flags=re.MULTILINE)
-    if not match:
-        return config_path
-    original = match.group(2)
-    expanded = os.path.expandvars(os.path.expanduser(original))
-    if expanded == original:
-        return config_path
-    updated = (
-        text[: match.start(2)] + expanded + text[match.end(2) :]
-    )
-    expanded_path = config_path.with_name(
-        f"{config_path.stem}.expanded{config_path.suffix}"
-    )
-    expanded_path.write_text(updated)
-    return expanded_path
-
-
 def resolve_output_dir(raw_dir: str | None) -> Path:
     if raw_dir:
         return Path(raw_dir).expanduser()
@@ -1206,7 +1194,7 @@ def resolve_output_dir(raw_dir: str | None) -> Path:
 
 
 def next_output_path(output_dir: Path, date_prefix: str, label: str, ext: str) -> Path:
-    output_dir.mkdir(parents=True, exist_ok=True)
+    private_directory(output_dir)
     pattern = re.compile(
         rf"^{re.escape(date_prefix)}-{re.escape(label)}-(\d+)\.{re.escape(ext)}$"
     )
@@ -1222,7 +1210,7 @@ def next_output_path(output_dir: Path, date_prefix: str, label: str, ext: str) -
                 continue
     index = max_index + 1
     path = output_dir / f"{date_prefix}-{label}-{index}.{ext}"
-    while path.exists():
+    while path.exists() or (ext == "ogg" and path.with_suffix(".tmp.wav").exists()):
         index += 1
         path = output_dir / f"{date_prefix}-{label}-{index}.{ext}"
     return path
@@ -1321,7 +1309,8 @@ class OutputManager:
             )
             self.audio_tmp_path = None
             wav_target = self.audio_path
-        self.audio_file = wave.open(str(wav_target), "wb")
+        self.raw_audio = private_open(wav_target, "xb")
+        self.audio_file = wave.open(self.raw_audio, "wb")
         self.audio_file.setnchannels(self.channels)
         self.audio_file.setsampwidth(self.sample_width)
         self.audio_file.setframerate(self.sample_rate)
@@ -1329,17 +1318,20 @@ class OutputManager:
         if self.audio_format == "opus":
             logging.info(
                 "Saving audio to %s (opus %sk; temp wav %s)",
-                self.audio_path,
+                display_path(self.audio_path),
                 self.audio_bitrate_kbps,
-                wav_target,
+                display_path(wav_target),
             )
         else:
-            logging.info("Saving audio to %s", self.audio_path)
+            logging.info("Saving audio to %s", display_path(self.audio_path))
 
     def _finalize_audio_segment(self):
         if not self.audio_file:
             return
-        self.audio_file.close()
+        try:
+            self.audio_file.close()
+        finally:
+            self.raw_audio.close()
         self.audio_file = None
         self.audio_opened_at = None
         if (
@@ -1353,7 +1345,7 @@ class OutputManager:
         total_duration = self._wav_duration_seconds(temp_wav)
         cmd = [
             "ffmpeg",
-            "-y",
+            "-n",
             "-hide_banner",
             "-loglevel",
             "error",
@@ -1374,7 +1366,7 @@ class OutputManager:
         ]
         try:
             emit_console_status(
-                f"Finalizing audio: encoding Opus to {target}."
+                f"Finalizing audio: encoding Opus to {display_path(target)}."
             )
             process = subprocess.Popen(
                 cmd,
@@ -1382,6 +1374,7 @@ class OutputManager:
                 stderr=subprocess.PIPE,
                 text=True,
                 bufsize=1,
+                umask=0o077,
             )
             last_bucket = -1
             if process.stdout:
@@ -1417,19 +1410,21 @@ class OutputManager:
                 )
             temp_wav.unlink(missing_ok=True)
             emit_console_status(
-                f"Saved audio to {target} (opus {self.audio_bitrate_kbps}k)."
+                f"Saved audio to {display_path(target)} (opus {self.audio_bitrate_kbps}k)."
             )
         except Exception as exc:
-            fallback = target.with_suffix(".wav")
             try:
+                fallback = target.with_suffix(".wav")
+                if fallback.exists():
+                    fallback = next_output_path(target.parent, target.name[:10], "audio", "wav")
                 temp_wav.replace(fallback)
                 emit_console_status(
-                    f"Opus conversion failed; kept WAV fallback at {fallback}."
+                    f"Opus conversion failed; kept WAV fallback at {display_path(fallback)}."
                 )
                 logging.warning(
                     "Opus conversion failed (%s). Kept WAV fallback at %s.",
-                    exc,
-                    fallback,
+                    type(exc).__name__,
+                    display_path(fallback),
                 )
                 self.audio_path = fallback
             except Exception as fallback_exc:
@@ -1449,8 +1444,8 @@ class OutputManager:
             self.text_path = next_output_path(
                 self.output_dir, date_prefix, "text", "txt"
             )
-            self.text_file = self.text_path.open("a", encoding="utf-8")
-            logging.info("Saving transcripts to %s", self.text_path)
+            self.text_file = private_open(self.text_path, "x")
+            logging.info("Saving transcripts to %s", display_path(self.text_path))
 
     def _rotate_audio_if_needed(self):
         if not self.audio_file or self.audio_rotate_hours <= 0:
@@ -1465,7 +1460,7 @@ class OutputManager:
         self.audio_tmp_path = None
         date_prefix = datetime.now().strftime("%Y-%m-%d")
         self._open_audio_segment(date_prefix)
-        logging.info("Rotated audio; now saving to %s", self.audio_path)
+        logging.info("Rotated audio; now saving to %s", display_path(self.audio_path))
 
     def write_audio(self, data: bytes):
         if not self.audio_file:
@@ -1592,8 +1587,8 @@ def start_kyutai_server(ws_url: str) -> subprocess.Popen:
     if default_log and not has_arg(extra_args, {"--log", "-l"}):
         cmd.extend(["--log", default_log])
     cmd.extend(extra_args)
-    logging.info("Auto-starting moshi-server: %s", " ".join(cmd))
-    return subprocess.Popen(cmd)
+    logging.info("Auto-starting moshi-server with %s", display_path(config_path))
+    return subprocess.Popen(cmd, umask=0o077)
 
 
 class AudioRecorder:

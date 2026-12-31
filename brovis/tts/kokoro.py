@@ -9,6 +9,7 @@ import numpy as np
 
 from brovis.audio import require_pyaudio
 from brovis.diagnostics import detect_vram_mb
+from brovis.private_files import display_path, private_directory, private_open
 
 SAMPLE_RATE = 24000
 DEFAULT_MIN_FREE_VRAM_MB = 512
@@ -140,11 +141,12 @@ class KokoroTts:
             raise KokoroUnavailableError(
                 "Saving Kokoro audio requires `soundfile`."
             ) from exc
-        self.output_dir.mkdir(parents=True, exist_ok=True)
+        private_directory(self.output_dir)
         stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
         path = self.output_dir / f"assistant-{stamp}.wav"
-        soundfile.write(path, audio, SAMPLE_RATE)
-        logging.info("Saved assistant audio: %s", path)
+        with private_open(path, "xb") as output:
+            soundfile.write(output, audio, SAMPLE_RATE, format="WAV")
+        logging.info("Saved assistant audio: %s", display_path(path))
         return path
 
     def _play_audio(self, audio: np.ndarray) -> None:

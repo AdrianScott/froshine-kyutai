@@ -24,7 +24,7 @@ class LegacyAudioPersistenceTests(unittest.TestCase):
                 mock.patch.dict(os.environ, {}, clear=True),
                 mock.patch("sys.argv", ["legacy", *flags]),
                 mock.patch.object(legacy, "SAVE_TRANSCRIPT_ENV", False),
-                mock.patch("logging.FileHandler") as handler,
+                mock.patch.object(legacy, "PrivateFileHandler") as handler,
                 mock.patch("logging.basicConfig"),
             ):
                 args = legacy.parse_args()
@@ -60,6 +60,7 @@ class LegacyAudioPersistenceTests(unittest.TestCase):
             manager.write_audio(frame)
             manager.close()
 
+            self.assertEqual(audio_path.stat().st_mode & 0o777, 0o600)
             with wave.open(str(audio_path), "rb") as wav_file:
                 self.assertEqual(wav_file.getnframes(), frame_size * 2)
 

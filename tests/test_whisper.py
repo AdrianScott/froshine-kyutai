@@ -115,7 +115,7 @@ class WhisperCliTests(unittest.TestCase):
     def test_short_top_level_command_routes_to_notes_without_automation(self):
         with (
             mock.patch("brovis.cli.load_dotenv"),
-            mock.patch("brovis.cli.logging.FileHandler"),
+            mock.patch("brovis.cli.PrivateFileHandler"),
             mock.patch("brovis.cli.logging.basicConfig"),
             mock.patch("brovis.cli.run_voice_notes", return_value=0) as notes,
             mock.patch("brovis.cli.cmd_run_kyutai") as kyutai,
@@ -130,7 +130,7 @@ class WhisperCliTests(unittest.TestCase):
         with (
             mock.patch.dict(os.environ, {"BROVIS_FILE_LOGGING": "0"}),
             mock.patch("brovis.cli.load_dotenv"),
-            mock.patch("brovis.cli.logging.FileHandler") as handler,
+            mock.patch("brovis.cli.PrivateFileHandler") as handler,
             mock.patch("brovis.cli.logging.basicConfig"),
             mock.patch("brovis.cli.run_voice_notes", return_value=0) as notes,
         ):
@@ -338,6 +338,7 @@ class VoiceNoteRecordingTests(unittest.TestCase):
 
         callback = mock.Mock(side_effect=transcribe_pause)
         self.assertFalse(self.exercise_pause(on_pause=callback))
+        self.assertEqual(self.path.stat().st_mode & 0o777, 0o600)
         callback.assert_called_once()
         self.stream.start_stream.assert_called_once()
 
@@ -506,6 +507,7 @@ class NoteInsertionTests(unittest.TestCase):
             # Enter immediately after the last pause must not resend anything.
             self.transcriber.flush()
         self.assertEqual(seen_audio, chunks)
+        self.assertEqual(self.path.with_suffix(".txt").stat().st_mode & 0o777, 0o600)
         self.assertEqual(self.path.with_suffix(".txt").read_text(), "First thought.\nSecond thought.\n")
         self.assertEqual(self.automation.insert_text.call_args_list, [
             mock.call("First thought. "), mock.call("Second thought. "),

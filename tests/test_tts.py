@@ -70,7 +70,7 @@ class KokoroTtsTests(unittest.TestCase):
         writes = []
         fake_kokoro = types.SimpleNamespace(KPipeline=FakePipeline)
         fake_soundfile = types.SimpleNamespace(
-            write=lambda path, audio, rate: writes.append((path, audio.copy(), rate))
+            write=lambda output, audio, rate, format: writes.append((format, audio.copy(), rate))
         )
         with mock.patch.dict(
             sys.modules,
@@ -80,6 +80,8 @@ class KokoroTtsTests(unittest.TestCase):
 
         self.assertIsInstance(path, Path)
         self.assertEqual(path.parent, Path(self.temp_dir.name))
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(writes[0][0], "WAV")
         self.assertEqual(writes[0][2], SAMPLE_RATE)
         np.testing.assert_allclose(writes[0][1], [0.1, 0.2, 0.3])
 

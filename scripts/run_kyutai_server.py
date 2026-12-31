@@ -6,10 +6,14 @@ from __future__ import annotations
 import argparse
 import os
 import subprocess
+import sys
 from pathlib import Path
 from urllib.parse import urlparse
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+from brovis.private_files import expand_config_log_dir
+
 DEFAULT_EN_CONFIG = ROOT / "configs" / "config1-stt-en-hf.toml"
 DEFAULT_EN_FR_CONFIG = ROOT / "configs" / "config1-stt-en_fr-hf.toml"
 DEFAULT_CONFIG_PATH = DEFAULT_EN_CONFIG
@@ -124,6 +128,7 @@ def main() -> None:
     addr = port = None
     if ws_url:
         addr, port = parse_moshi_target_from_ws_url(ws_url)
+    config_path = expand_config_log_dir(config_path)
     moshi_cmd = ["moshi-server", "worker", "--config", str(config_path)]
     if addr and not has_arg(extra_args, {"--addr", "-a"}):
         moshi_cmd.extend(["--addr", addr])
@@ -135,7 +140,7 @@ def main() -> None:
     moshi_cmd.extend(extra_args)
     if args.moshi_args:
         moshi_cmd.extend(args.moshi_args)
-    subprocess.run(moshi_cmd, check=True)
+    subprocess.run(moshi_cmd, check=True, umask=0o077)
 
 
 if __name__ == "__main__":

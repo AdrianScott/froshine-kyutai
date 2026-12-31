@@ -340,9 +340,11 @@ FROSHINE_AUDIO_DEVICE="2" python voice_monitor_command_word.py
    python3 scripts/tune_kyutai_batch.py
    ```
    You can override the choice with `FROSHINE_FORCE_BATCH_SIZE` or target a config via `--config` / `FROSHINE_KYUTAI_CONFIG`.
-3. Start the Kyutai server locally:
+3. Start the server using the launcher so it expands `$HOME` in the supplied
+   configs and creates the private log directory. Use the same config you tuned.
+
    ```bash
-   moshi-server worker --config configs/config1-stt-en-hf.toml
+   python3 scripts/run_kyutai_server.py --no-tune --config configs/config1-stt-en-hf.toml
    ```
    Or use the one-shot helper (tunes, then starts the server):
    ```bash
@@ -413,6 +415,25 @@ python -m brovis -x --no-file-logging
 
 Disabling file logging leaves existing logs, terminal output, and server logs
 unchanged. Other Brovis v2 backends already log to the terminal by default.
+
+### Local files and permissions
+
+Brovis creates new client logs, transcripts and recordings with owner-only
+permissions (`0600`). New output directories use `0700`. Existing files and
+directories keep their permissions. Check older logs and recordings separately,
+especially if other users can access the working directory.
+
+- Kyutai logs go to `~/.local/state/brovis/kyutai/` with the supplied configs.
+  Auto-start and the standalone launcher write a private `.expanded.toml`
+  beside the source config. This copy contains the full local path.
+- Parakeet uses `~/.cache/brovis/` for Numba and Matplotlib. It honors
+  `XDG_CACHE_HOME` and the more specific `NUMBA_CACHE_DIR` and `MPLCONFIGDIR`.
+- Routine file status messages show paths relative to the working directory,
+  abbreviate the home directory as `~`, or show just the final name after `…/`.
+  Errors and third-party output can still contain full paths. Review logs and
+  screenshots before sharing them.
+- Git ignores WAV, Ogg, Opus, generated transcript names, `.key` and `.pem`
+  files even in custom directories. Renamed files may fall outside these rules.
 
 ### Recordings and network access
 

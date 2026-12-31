@@ -1,5 +1,5 @@
 static_dir = "./static/"
-log_dir = "/tmp/tts-logs"
+log_dir = "$HOME/.local/state/brovis/kyutai"
 instance_name = "tts"
 authorized_ids = ["public_token"]
 
